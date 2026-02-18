@@ -1,0 +1,330 @@
+using Microsoft.Data.SqlClient; // ต้องมีบรรทัดนี้ และต้องผ่านขั้นตอนที่ 1 ก่อน
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Data;
+using System.Drawing;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+
+namespace sqlMN
+{
+    public partial class frmPOS : Form
+    {
+        SqlConnection conn;
+        SqlTransaction? tr;
+
+        public frmPOS()
+        {
+            InitializeComponent();
+
+            conn = ConnectDB.ConnecMinimart();
+        }
+
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public int empID { get; set; } = 0;
+
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public string empName { get; set; } = "";
+
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public string position { get; set; } = "";
+
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public string userName { get; set; } = "";
+
+        private void frmReceipt_Details_Load(object sender, EventArgs e)
+        {
+
+            ListViewFormat();
+            ClearProductData();
+            // ดึงค่าจากตัวแปร public มาแสดงใน Textbox
+            txtEmployeeID.Text = this.empID.ToString();
+            txtEmployeeName.Text = this.empName;
+        }
+
+        private void ListViewFormat()
+        {
+            lsvProducts.Columns.Add("รหัสสินค้า", 120, HorizontalAlignment.Left);
+            lsvProducts.Columns.Add("สินค้า", 170, HorizontalAlignment.Left);
+            lsvProducts.Columns.Add("ราคา", 120, HorizontalAlignment.Right);
+            lsvProducts.Columns.Add("จำนวน", 75, HorizontalAlignment.Right);
+            lsvProducts.Columns.Add("รวมเป็นเงิน", 100, HorizontalAlignment.Right);
+            lsvProducts.View = View.Details;
+            lsvProducts.GridLines = true;
+            lsvProducts.FullRowSelect = true;
+        }
+
+        private void ClearProductData() //เคลียร์ข ้อมูลใน Textbox รายการสนิ คา้
+        {
+            txtProductID.Text = "";
+            txtProductName.Text = "";
+            txtUnitPrice.Text = "0";
+            txtQuantity.Text = "1";
+            txtTotal.Text = "0";
+        }
+        private void ClearEmployeeData() //เคลยี รช์ อื่ และรหัสพนักงาน
+        {
+            txtEmployeeID.Text = "";
+            txtEmployeeName.Text = "";
+        }
+        private void CalculateTotal() //เอาไว้ค านวณราคารวมของแต่ละรายการ
+        {
+            double price = 0, qty = 0;
+            // ใช้ TryParse ป้องกันโปรแกรมเด้งถ้าช่องว่างเปล่า
+            Double.TryParse(txtUnitPrice.Text, out price);
+            Double.TryParse(txtQuantity.Text, out qty);
+
+            double total = price * qty;
+            txtTotal.Text = total.ToString("#,##0.00");
+        }
+        private void CalculateNetPrice() //เอาไว้ค านวณราคารวมทั้งหมด
+        {
+            double tmpNetPeice = 0.0;
+            for (int i = 0; i <= lsvProducts.Items.Count - 1; i++)
+            {
+                tmpNetPeice += Convert.ToDouble(lsvProducts.Items[i].SubItems[4].Text);
+            }
+            lblNetPrice.Text = tmpNetPeice.ToString("#,##0.00");
+        }
+
+        private void txtEmployeeID_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Enter)
+            {
+                   try
+                {
+                    // ใช้ conn ตัวเดียวกับที่ประกาศข้างบนสุด
+                    if (conn.State == ConnectionState.Closed) conn.Open();
+
+                    string sql = "Select EmployeeID, Title+FirstName+space(2)+LastName EmpName, Position"
+                               + " from Employees Where EmployeeID = @EmployeeID";
+
+                    SqlCommand comm = new SqlCommand(sql, conn);
+                    comm.Parameters.AddWithValue("@EmployeeID", txtEmployeeID.Text);
+
+                    SqlDataReader dr = comm.ExecuteReader();
+                    if (dr.HasRows)
+                    {
+                        DataTable dt = new DataTable();
+                        dt.Load(dr);
+                        txtEmployeeID.Text = dt.Rows[0][0].ToString();
+                        txtEmployeeName.Text = dt.Rows[0][1].ToString();
+                        txtProductID.Focus();
+                    }
+                    else
+                    {
+                        ClearEmployeeData();
+                        txtEmployeeID.Focus();
+                    }
+                    dr.Close();
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show("Error: " + ex.Message);
+                }
+                finally
+                {
+                    conn.Close();
+                }
+            }
+        }
+
+        private void txtProductID_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Enter)
+            {
+                try
+                {
+                    if (conn.State == ConnectionState.Closed) conn.Open();
+
+                    string sql = "Select ProductID, ProductName,UnitPrice,UnitsInStock"
+                               + " from Products where productID = @ProductID";
+
+                    SqlCommand comm = new SqlCommand(sql, conn);
+                    comm.Parameters.AddWithValue("@ProductID", txtProductID.Text);
+
+                    SqlDataReader dr = comm.ExecuteReader();
+                    if (dr.HasRows)
+                    {
+                        DataTable dt = new DataTable();
+                        dt.Load(dr);
+                        txtProductID.Text = dt.Rows[0][0].ToString();
+                        txtProductName.Text = dt.Rows[0][1].ToString();
+                        txtUnitPrice.Text = dt.Rows[0][2].ToString();
+                        CalculateTotal();
+                        txtQuantity.Focus();
+                        txtQuantity.SelectAll();
+                    }
+                    else
+                    {
+                        MessageBox.Show("ไม่พบสินค้ารหัสนี้", "ผิดพลาด");
+                        ClearProductData();
+                        txtProductID.Focus();
+                        txtProductID.SelectAll();
+                    }
+                    dr.Close();
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show("Error: " + ex.Message);
+                }
+                finally
+                {
+                    conn.Close();
+                }
+            }
+        }
+
+        private void txtQuantity_TextChanged(object sender, EventArgs e)
+        {
+            if (txtQuantity.Text.Trim() == "") txtQuantity.Text = "1";
+            CalculateTotal();
+        }
+
+        private void btnAdd_Click(object sender, EventArgs e)
+        {
+            if (txtProductID.Text.Trim() == "" || txtProductName.Text.Trim() == "")
+            {
+                txtProductID.Focus(); return;
+            }
+
+            // ตรวจสอบสินค้าซ้ำในรายการ
+            string tmpProductID = "";
+            for (int i = 0; i < lsvProducts.Items.Count; i++)
+            {
+                tmpProductID = lsvProducts.Items[i].SubItems[0].Text;
+                if (txtProductID.Text == tmpProductID)
+                {
+                    // ถ้าซ้ำ ให้บวกจำนวนเพิ่ม
+                    int oldQty = int.Parse(lsvProducts.Items[i].SubItems[3].Text);
+                    int newQty = int.Parse(txtQuantity.Text);
+                    int totalQty = oldQty + newQty;
+
+                    double oldTotal = double.Parse(lsvProducts.Items[i].SubItems[4].Text);
+                    double addTotal = double.Parse(txtTotal.Text);
+                    double sumTotal = oldTotal + addTotal;
+
+                    lsvProducts.Items[i].SubItems[3].Text = totalQty.ToString();
+                    lsvProducts.Items[i].SubItems[4].Text = sumTotal.ToString("#,##0.00");
+
+                    ClearProductData();
+                    CalculateNetPrice();
+                    return;
+                }
+            }
+
+            // ถ้าไม่ซ้ำ เพิ่มรายการใหม่
+            string[] anyData = new string[] {
+                txtProductID.Text,
+                txtProductName.Text,
+                txtUnitPrice.Text,
+                txtQuantity.Text,
+                txtTotal.Text
+            };
+            ListViewItem lvi = new ListViewItem(anyData);
+            lsvProducts.Items.Add(lvi);
+
+            CalculateNetPrice();
+            ClearProductData();
+            btnSave.Enabled = true;
+            txtProductID.Focus();
+        }
+
+        private void btnClear_Click(object sender, EventArgs e)
+        {
+            ClearProductData();
+        }
+
+        private void lsvProducts_DoubleClick(object sender, EventArgs e)
+        {
+            foreach (ListViewItem lvi in lsvProducts.SelectedItems)
+            {
+                lsvProducts.Items.Remove(lvi);
+            }
+            CalculateNetPrice();
+            txtProductID.Focus();
+        }
+        private void btnCancel_Click(object sender, EventArgs e)
+        {
+            lsvProducts.Clear();
+            ListViewFormat(); // ต้องจัดรูปแบบคอลัมน์ใหม่หลังจาก Clear
+            ClearProductData();
+            lblNetPrice.Text = "0.00";
+            txtProductID.Focus();
+        }
+
+        private void btnSave_Click(object sender, EventArgs e)
+        {
+            if (lsvProducts.Items.Count == 0) return;
+
+            if (MessageBox.Show("ต้องการบันทึกรายการขายสินค้า?", "ยืนยัน", MessageBoxButtons.YesNo) == DialogResult.No)
+            {
+                return;
+            }
+
+            int LastOrderID = 0;
+
+            try
+            {
+                if (conn.State == ConnectionState.Closed) conn.Open();
+                tr = conn.BeginTransaction();
+
+                // 1. บันทึกหัวบิล (Receipts)
+                SqlCommand comm = new SqlCommand("InsertReceipts", conn, tr);
+                comm.CommandType = CommandType.StoredProcedure;
+                comm.Parameters.AddWithValue("@ReceiptDate", DateTime.Now);
+                comm.Parameters.AddWithValue("@EmployeeID", int.Parse(txtEmployeeID.Text)); // แปลงเป็น int ให้ชัวร์
+                comm.Parameters.AddWithValue("@TotalCash", decimal.Parse(lblNetPrice.Text)); // ใช้ decimal ดีกว่าสำหรับเงิน
+                comm.ExecuteNonQuery();
+
+                // 2. หารหัสบิลล่าสุด
+                string sql = "Select top 1 ReceiptID from Receipts Order by ReceiptID desc";
+                SqlCommand comm1 = new SqlCommand(sql, conn, tr);
+                SqlDataReader dr = comm1.ExecuteReader();
+                if (dr.HasRows)
+                {
+                    dr.Read();
+                    LastOrderID = dr.GetInt32(0);
+                }
+                dr.Close();
+
+                // 3. บันทึกรายการสินค้า (Details)
+                for (int i = 0; i < lsvProducts.Items.Count; i++)
+                {
+                    SqlCommand comm3 = new SqlCommand("InsertDetails", conn, tr);
+                    comm3.CommandType = CommandType.StoredProcedure;
+                    comm3.Parameters.AddWithValue("@ReceiptID", LastOrderID);
+                    comm3.Parameters.AddWithValue("@productID", lsvProducts.Items[i].SubItems[0].Text);
+                    comm3.Parameters.AddWithValue("@UnitPrice", decimal.Parse(lsvProducts.Items[i].SubItems[2].Text));
+                    comm3.Parameters.AddWithValue("@Quantity", int.Parse(lsvProducts.Items[i].SubItems[3].Text));
+                    comm3.ExecuteNonQuery();
+                }
+
+                tr.Commit(); // บันทึกจริงเมื่อทุกอย่างเสร็จสมบูรณ์
+                MessageBox.Show("บันทึกรายการขายเรียบร้อยแล้ว", "สำเร็จ");
+
+                btnCancel.PerformClick(); // เคลียร์หน้าจอเริ่มใหม่
+            }
+            catch (Exception ex)
+            {
+                tr?.Rollback(); // ถ้า Error ให้ยกเลิกทั้งหมด
+                MessageBox.Show("เกิดข้อผิดพลาด บันทึกไม่สำเร็จ: " + ex.Message, "Error");
+            }
+            finally
+            {
+                conn.Close();
+            }
+        }
+
+        private void txtQuantity_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Enter)
+            {
+                btnAdd.PerformClick();
+            }
+        }
+    }
+}
